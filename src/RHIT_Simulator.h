@@ -12,6 +12,7 @@
  */
 
 #include <stdint.h>
+#include <stdlib.h>
 
 /*
  *   Config File Extension
@@ -35,6 +36,12 @@
 typedef float simf_t;
 
 /*
+ *    Ensure proper Fuse Multiply-Add execution depending on simf_t type.
+ *    Performs (a * b) + c  
+ */
+#define SIMF_FMA(a, b, c) _Generic((a), float: fmaf, double: fma, default: fma)(a, b, c) 
+
+/*
  *    Determines how long a config file and output file name can be.
  */
 #define MAX_FILE_NAME 256
@@ -49,6 +56,8 @@ typedef struct {
     char outputFile[MAX_FILE_NAME];
 
     uint32_t automaticTS;
+
+    simf_t dt;
 
 } SimConfig;
 
@@ -66,13 +75,34 @@ typedef struct {
     uint32_t num_neurons;
 
     simf_t *mem_voltage;
+    
 
     simf_t *ion_gate_states;
 
-    simf_t *synapse_states;
+    simf_t *num_synapses;           // # of synapses per neuron
+    simf_t *synapse_states;         // State variables 'g' and 'h' for each synapse
     uint32_t *synapse_connectivity; // DENSE => matrix, SPARSE => dual arrays
 
 } NeuroSoA;
+
+/*
+ *  Determines the number of live NeuroSoA structs that can be used in the
+ *  simulation before needing to be rewritten by a subsequent timestep.
+ */
+#define NUM_LIVE_NEUROSOA 2
+
+/**
+ *    Imports and populates simulation data from the specified
+ *    configuration file.
+ */
+int importSimData(NeuroSoA **neuronData, SimConfig *simConfig, char *configFile, char *outputFileName) {
+
+    // TODO: Determine temporary config file layout.
+    // TODO: Write file reader for this function.
+
+
+    return 0;
+}
 
 /*
  *   Ion Channel Gate State Variable Mappings
@@ -96,11 +126,22 @@ typedef struct {
 #define NUM_ION_GATES 14
 
 /**
- *    Imports and populates simulation data from the specified
- *    configuration file.
+ *    Computes the reciprocal of the time-constant ('Tau') function for a given ionic gate state variable.
+ *    Integrates the timestep value ('dt').
  */
-int importSimData(NeuroSoA *neuronData, SimConfig *simConfig, char *configFile) {
+simf_t computeTauRec(uint16_t gate_idx) {
 
-    // TODO: Determine temporary config file layout.
-    // TODO: Write file reader for this function.
+    // TODO: Implement this per-gate
+
+    return 0.0;
+}
+
+/**
+ *    Computes the stead-state ('f_infinity') function for a given ionic gate state variable.
+ */
+simf_t computeFInfin(uint16_t gate_idx) {
+
+    // TODO: Implement this per-gate
+
+    return 0.0;
 }
