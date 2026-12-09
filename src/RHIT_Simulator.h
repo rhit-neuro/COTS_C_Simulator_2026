@@ -11,6 +11,30 @@
  *      - Implements function calls used in HNCell simulation.
  */
 
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
+    #include <immintrin.h>
+    #define CPU_PAUSE() _mm_pause()
+#elif defined(__aarch64__) || defined(_M_ARM64) || defined(__arm__)
+    #if defined(_MSC_VER)
+        #include <intrin.h>
+        #define CPU_PAUSE() __yield()
+    #elif defined(__ARM_ACLE)
+        #include <arm_acle.h>
+        #define CPU_PAUSE() __yield()
+    #else
+        #define CPU_PAUSE() __asm__ __volatile__("yield" ::: "memory")
+    #endif
+#elif defined(__riscv)
+    #define CPU_PAUSE() __asm__ __volatile__("pause" ::: "memory")
+#elif defined(__powerpc__) || defined(__ppc__) || defined(__PPC__)
+    #define CPU_PAUSE() __asm__ __volatile__("or 27,27,27" ::: "memory")
+#else
+    /* Fallback: compiler memory barrier prevents the loop from being optimized away */
+    #define CPU_PAUSE() __asm__ __volatile__("" ::: "memory")
+#endif
+
+
+#include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -56,8 +80,9 @@ typedef struct {
     char outputFile[MAX_FILE_NAME];
 
     uint32_t automaticTS;
-
-    simf_t dt;
+    simf_t   dt;
+    uint32_t num_neurons;
+    simf_t   thresh_voltage;
 
 } SimConfig;
 
@@ -72,7 +97,7 @@ typedef struct {
  */
 typedef struct {
 
-    uint32_t num_neurons;
+    _Atomic uint8_t locked;
 
     simf_t *mem_voltage;
     
@@ -89,7 +114,7 @@ typedef struct {
  *  Determines the number of live NeuroSoA structs that can be used in the
  *  simulation before needing to be rewritten by a subsequent timestep.
  */
-#define NUM_LIVE_NEUROSOA 2
+#define NEUROSOA_BUFSZ 16
 
 /**
  *    Imports and populates simulation data from the specified
