@@ -2,7 +2,7 @@
  * Rose-Hulman Institute of Technology
  * Commerical-off-the-Shelf (COTS) HNCell Model Simulator
  * 
- * Last Edited: Dec 6, 2026
+ * Last Edited: Dec 15, 2026
  * 
  * File Responsibilities: 
  *      - Checks config file's and output file's validity.
@@ -111,21 +111,13 @@ int main(int argc, char *argv[]) {
             
             // Execute neuron computations
             #pragma omp for schedule(static) 
-            for (uint32_t nid = 0; nid < num_neurons; ++nid) {
+            for (uint64_t nid = 0; nid < num_neurons; ++nid) {
 
                 // (1) Update Ionic Gate State Variables
 
-                
-
-                // (2) Update Synapse State Variables
-
-
-
-                // (3) Compute Ionic Currents
-
                 // Use vectorized for-loop to further parallelize gate updates
                 #pragma omp simd
-                for (uint16_t gate_idx = 0; gate_idx < NUM_ION_GATES; ++gate_idx) {
+                for (uint64_t gate_idx = 0; gate_idx < NUM_ION_GATES; ++gate_idx) {
 
                     // Intermediate variables
                     simf_t gate_var = neuron_data[r_soa]->ion_gate_states[nid * NUM_ION_GATES + gate_idx];
@@ -137,11 +129,55 @@ int main(int argc, char *argv[]) {
                     simf_t updated_gate = SIMF_FMA(update_step_1, tau_rec, gate_var);
 
                     neuron_data[w_soa]->ion_gate_states[nid * NUM_ION_GATES + gate_idx] = updated_gate;
+                }        
+
+                // (2) Update Synapse State Variables
+
+
+                // (3) Compute Ionic Currents
+
+                simf_t ion_curs = 0.0;
+                #pragma omp simd reduction(+:ion_curs)
+                for (uint64_t ion_cur_idx = 0; ion_cur_idx < NUM_ION_CURRENTS; ++ion_cur_idx) {
+
+                    simf_t max_cond = simConfig.ion_max_cond[nid * ion_cur_idx];
+
+                    // g(V - E) ==> gV - gE ==> (g * V) - gE ==> (a * b) + c
+                    // TODO: Embed the -1 into the reverse potentials on simulation initialization (maybe also the max_cond)
+                    simf_t ion_cur = SIMF_FMA(max_cond, neuron_data[r_soa]->mem_voltage[nid], -1 * max_cond * simConfig.ion_rev_pot[nid * ion_cur_idx]);
+
+
+                    // Assign 'm' gate
+                    simf_t m_gate;
+                    if (ion_cur_idx == LEAK_CURRENT_INDEX) {
+                        m_gate = (simf_t)1.00;
+                    }
+                    else if (ion_cur_idx > LAST_DUAL_GATE_CUR) {
+                        m_gate = neuron_data[r_soa]->ion_gate_states[nid * NUM_ION_GATES + (ion_cur_idx + NUM_DUAL_GATE_CUR)];
+                    }
+                    else {
+                        m_gate = neuron_data[r_soa]->ion_gate_states[nid * NUM_ION_GATES + (ion_cur_idx << 1)];
+                    }
+                          
+                    // Assign 'h' gate
+                    simf_t h_gate = (ion_cur_idx > LAST_DUAL_GATE_CUR) ? (simf_t)1.00 : neuron_data[r_soa]->ion_gate_states[nid * NUM_ION_GATES + ((ion_cur_idx << 1) + 1)];
+
+                    // Exponentiate 'm' gate
+                    if (ion_cur_idx == FAST_SODIUM_INDEX) {
+                        m_gate *= (m_gate * m_gate);
+                    }
+                    else if (ion_cur_idx != PERS_SODIUM_INDEX || ion_cur_idx != ACTV_POTASS_INDEX || ion_cur_idx != LEAK_CURRENT_INDEX) {
+                         m_gate *= m_gate;
+                    }
+
+                    // Compute Ionic Current and Sum
+                    ion_cur *= (m_gate * h_gate);
+                    ion_curs += ion_cur;
                 }
 
                 // (4) Compute Synaptic Currents
 
-
+                
 
                 // (5) Reduction Sum on Currents
                 
