@@ -2,7 +2,7 @@
  * Rose-Hulman Institute of Technology
  * Commerical-off-the-Shelf (COTS) HNCell Model Simulator
  * 
- * Last Edited: Dec 2, 2026
+ * Last Edited: Dec 15, 2026
  * 
  * File Responsibilities: 
  *      - Defines valid configuration ("config") file and output file extensions.
@@ -72,41 +72,73 @@ typedef float simf_t;
 
 /*
  *   Stores simulation configuration details.
- *       - Number of timesteps to automatically run.
+ * 
+ *   Contents:
+ *      - Configuration File Name
+ *      - Output File Name
+ * 
+ *      - Number of Timesteps to Automatically Run
+ *      - Timestep Delta
+ *      - Number of Neurons
+ *      - Number of Maximum Synapse Connections
+ *      - Threshold Voltage
+ *    
+ *      - Membrane Capacitance
+ * 
+ *      - Ion Max Conductances
+ *      - Ion Reverse Potentials
+ * 
+ *      - Synapse Max Conductances
+ *      - Synapse Reverse Potentials
+ *      - Normalization Factor  
  */
 typedef struct {
 
     char configFile[MAX_FILE_NAME];
     char outputFile[MAX_FILE_NAME];
 
-    uint32_t automaticTS;
-    simf_t   dt;
-    uint32_t num_neurons;
-    simf_t   thresh_voltage;
+    uint32_t automaticTS;       // Number of Timesteps to Automatically Run
+    simf_t   dt;                // Timestep Delta
+    uint32_t num_neurons;       // Number of Neurons
+    uint32_t max_connections;   // Number of Maximum Synapse Connections
+    simf_t   thresh_voltage;    // Threshold Voltage
+
+    simf_t   *mem_cap;          // Membrance Capacitances
+
+    simf_t   *ion_max_cond;     // Ion Max Conductances
+    simf_t   *ion_rev_pot;      // Ion Reverse Potentials
+
+    simf_t   *syn_max_cond;     // Synapse Max Conductances
+    simf_t   *syn_rev_pot;      // Synapse Reverse Potentials
+    simf_t   norm_factor;       // Normalization Factor
 
 } SimConfig;
 
 /*
- *   Stores the data related to each neuron:
- *       - Membrane Voltage,
+ *   Stores the DYNAMIC data related to each neuron.
+ *   (i.e., what changes each timestep, what is recorded to an output file)
+ * 
+ *   Contents:
+ *       - Membrane Voltage
  *
- *       - Ion Channel Gate State Variables,
+ *       - Ion Channel Gate State Variables ('m' and 'h')
  *       
- *       - Synapse State Variables,
- *       - Pre-to-post Synaptic Connections.
+ *       - Number of Synapses Connections 
+ *       - Synapse State Variables ('g' and 'h')
+ *       - Pre-to-post Synaptic Connections (DENSE => Matrix, SPARSE => Dual Arrays)
  */
 typedef struct {
 
     _Atomic uint8_t locked;
 
-    simf_t *mem_voltage;
+    simf_t *mem_voltage;            // Membrane Voltages
     
+    simf_t *ion_gate_states;        // Ion Channel Gate State Variables ('m' and 'h')
 
-    simf_t *ion_gate_states;
-
-    simf_t *num_synapses;           // # of synapses per neuron
-    simf_t *synapse_states;         // State variables 'g' and 'h' for each synapse
-    uint32_t *synapse_connectivity; // DENSE => matrix, SPARSE => dual arrays
+    simf_t *num_synapses;           // Number of Synapses Connections 
+    simf_t *synapse_states;         // Synapse State Variables ('g' and 'h')
+    uint16_t *AP;                   // Action Potential ("Spike") Vector
+    uint32_t *synapse_connectivity; // Pre-to-post Synaptic Connections (DENSE => Matrix, SPARSE => Dual Arrays)
 
 } NeuroSoA;
 
@@ -120,7 +152,7 @@ typedef struct {
  *    Imports and populates simulation data from the specified
  *    configuration file.
  */
-int importSimData(NeuroSoA **neuronData, SimConfig *simConfig, char *configFile, char *outputFileName) {
+int importSimData(NeuroSoA **neuronData, SimConfig **simConfig, char *configFile, char *outputFileName) {
 
     // TODO: Determine temporary config file layout.
     // TODO: Write file reader for this function.
@@ -135,20 +167,44 @@ int importSimData(NeuroSoA **neuronData, SimConfig *simConfig, char *configFile,
  */
 #define M_NaF_INDEX 0  // Fast Sodium
 #define H_NaF_INDEX 1  // Fast Sodium
-#define M_NaP_INDEX 2  // Persistent Sodium
-#define M_CaF_INDEX 3  // Fast Calcium
-#define H_CaF_INDEX 4  // Fast Calcium
-#define M_CaS_INDEX 5  // Slow Calcium
-#define H_CaS_INDEX 6  // Slow Calcium
-#define M_Hyp_INDEX 7  // Hyperpolarization Cation
-#define M_KDe_INDEX 8  // Delayed Potassium
-#define H_KDe_INDEX 9  // Delayed Potassium
-#define M_KPe_INDEX 10 // Persistent Potassium
-#define M_KFa_INDEX 11 // Fast Potassium
-#define H_KFa_INDEX 12 // Fast Potassium
+#define M_CaF_INDEX 2  // Fast Calcium
+#define H_CaF_INDEX 3  // Fast Calcium
+#define M_CaS_INDEX 4  // Slow Calcium
+#define H_CaS_INDEX 5  // Slow Calcium
+#define M_KDe_INDEX 6  // Delayed Potassium
+#define H_KDe_INDEX 7  // Delayed Potassium
+#define M_KFa_INDEX 8  // Fast Potassium
+#define H_KFa_INDEX 9  // Fast Potassium
+
+#define M_NaP_INDEX 10 // Persistent Sodium
+#define M_Hyp_INDEX 11 // Hyperpolarization Cation
+#define M_KPe_INDEX 12 // Persistent Potassium
 #define M_KAc_INDEX 13 // Activated Potassium (FMRFamide)
 
 #define NUM_ION_GATES 14
+
+/*
+ *   Ion Channel Current Mappings
+ *   (Current's index relative to start of a neuron's subarray.)
+ */
+
+// These currents have both 'm' and 'h' gates
+#define FAST_SODIUM_INDEX  0    // Fast Soidum Current
+#define FAST_CALCIUM_INDEX 1    // Fast Calcium Current
+#define SLOW_CALCIUM_INDEX 2    // Slow Calcium Current
+#define DELY_POTASS_INDEX  3    // Delayed Potassium Current
+#define FAST_POTASS_INDEX  4    // Fast Potassium Current
+
+// These currents only have an 'm' gate.
+#define PERS_SODIUM_INDEX  5    // Persistent Sodium Current
+#define HYPR_CATION_INDEX  6    // Hyperpolarization Cation Current
+#define PERS_POTASS_INDEX  7    // Persistent Potassium Current
+#define ACTV_POTASS_INDEX  8    // Activated Potassium (FMRFamide) Current
+#define LEAK_CURRENT_INDEX 9    // Leak Current - technically a synapse current, but placed here to balance workload
+
+#define NUM_DUAL_GATE_CUR   5                       // Number of Ion Currents with both 'm' and 'h' Gates
+#define LAST_DUAL_GATE_CUR  (NUM_DUAL_GATE_CUR - 1) // Index of Last Ion Current with both 'm' and 'h' Gates
+#define NUM_ION_CURRENTS   10
 
 /**
  *    Computes the reciprocal of the time-constant ('Tau') function for a given ionic gate state variable.
